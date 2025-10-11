@@ -1,0 +1,73 @@
+plugins {
+    id 'java'
+    id 'application'
+    id 'com.github.johnrengelman.shadow' version '8.1.1'
+}
+
+group = 'com.amazon'
+version = '1.0.0'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_23
+    targetCompatibility = JavaVersion.VERSION_23
+}
+
+application {
+    mainClass = 'GPTOSSCli'
+    applicationDefaultJvmArgs = ['--add-modules', 'jdk.incubator.vector']
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'com.knuddels:jtokkit:1.1.0'
+
+    testImplementation 'org.apache.commons:commons-lang3:3.17.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter-api:5.10.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter-engine:5.10.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter-params:5.10.0'
+    testImplementation 'org.mockito:mockito-core:5.14.2'
+    testImplementation 'org.mockito:mockito-junit-jupiter:5.14.2'
+
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+compileJava {
+    options.compilerArgs += ['--add-modules', 'jdk.incubator.vector']
+}
+
+compileTestJava {
+    options.compilerArgs += ['--add-modules', 'jdk.incubator.vector']
+}
+
+test {
+    useJUnitPlatform()
+    jvmArgs '--add-modules', 'jdk.incubator.vector'
+}
+
+run {
+    jvmArgs '--add-modules', 'jdk.incubator.vector'
+}
+
+jar {
+    manifest {
+        attributes(
+                'Main-Class': 'GPTOSSCli'
+        )
+    }
+}
+
+shadowJar {
+    archiveClassifier.set("all")
+
+    // **Include all dependency resources**
+    configurations = [project.configurations.runtimeClasspath]
+
+    // Merge any service files
+    mergeServiceFiles()
+
+    // Avoid duplicates
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}

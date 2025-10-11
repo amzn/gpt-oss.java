@@ -1,0 +1,135 @@
+# Benchmark
+
+## Running Performance Tests
+
+Generate benchmark output:
+```bash
+java --add-modules jdk.incubator.vector -jar build/libs/gpt-oss-java-1.0.0-all.jar \
+/path/to/gpt-oss-20b/original/model.bin \
+--debug < /path/to/gpt-oss.java/benchmark/input_prompts.txt > /path/to/output_result.txt
+```
+
+Analyze results:
+```bash
+python3 /path/to/gpt-oss.java/benchmark/analyze_results.py --file /path/to/output_result.txt --group
+```
+
+## Results
+
+### MacOS - Apple M3 Pro
+
+**Hardware:**
+- Host Type: MacBook Pro (Mac15,7)
+- CPU: Apple M3 Pro
+- CPU Cores: 12 cores total (6 performance + 6 efficiency)
+- SIMD: ARM NEON (128-bit vectors)
+- Memory (RAM): 36 GB
+- Operating System: macOS 14.6.1 (Sonoma), Build 23G93
+
+**Java Runtime:**
+```
+java version "24" 2025-03-18
+Java(TM) SE Runtime Environment (build 24+36-3646)
+Java HotSpot(TM) 64-Bit Server VM (build 24+36-3646, mixed mode, sharing)
+ ```
+
+**Performance:**
+```
+==========================================================================================
+BENCHMARK RESULTS
+==========================================================================================
+Prompt                    Prompt Len Max Tokens Generated  Gen Tok/s  Prefill Tok/s
+------------------------------------------------------------------------------------------
+What happens if you pu... 10         100        100        3.086      1.731       
+Explain the difference... 11         100        100        2.977      1.244       
+Write a Python functio... 10         100        100        2.602      1.303       
+Why do people use umbr... 9          200        200        4.320      0.839       
+What are the main diff... 12         500        500        2.350      1.269       
+Write a short story ab... 7          500        500        4.727      1.122       
+Suggest three novel wa... 14         500        500        3.848      1.946       
+Hi team, I wanted quic... 999        1000       919        2.401      7.816       
+------------------------------------------------------------------------------------------
+AVERAGE                                                    3.289      2.159   
+```
+
+Note that the benchmark program runs on a fresh Mac environment after startup with large available memory, which provides excellent mmap performance for MLP weight
+files. Performance may degrade under high memory pressure or if other applications are competing memory.
+
+### Linux - Intel Xeon Platinum 8175M
+
+**Hardware:**
+- Host Type: AWS EC2 m5.4xlarge
+- CPU: Intel Xeon Platinum 8175M @ 2.5 GHz (Skylake architecture)
+- CPU Cores: 8 physical cores, 16 vCPUs
+- SIMD: AVX2 (256-bit vectors)
+- Memory (RAM): 64 GB
+- Operating System: Amazon Linux 2023
+
+**Java Runtime:**
+```
+openjdk version "24.0.2" 2025-07-15
+OpenJDK Runtime Environment (build 24.0.2+12-54)
+OpenJDK 64-Bit Server VM (build 24.0.2+12-54, mixed mode, sharing)
+```
+
+**Performance:**
+```
+==========================================================================================
+BENCHMARK RESULTS
+==========================================================================================
+Prompt                    Prompt Len Max Tokens Generated  Gen Tok/s  Prefill Tok/s
+------------------------------------------------------------------------------------------
+What happens if you pu... 10         100        100        7.346      10.163      
+Explain the difference... 11         100        100        7.350      10.231      
+Write a Python functio... 10         100        100        7.337      10.135      
+Why do people use umbr... 9          200        200        7.244      10.133      
+What are the main diff... 12         500        500        6.906      9.885       
+Write a short story ab... 7          500        500        6.932      10.068      
+Suggest three novel wa... 14         500        500        6.919      10.298      
+Hi team, I wanted quic... 999        1000       1000       4.471      7.232       
+------------------------------------------------------------------------------------------
+AVERAGE                                                    6.813      9.768   
+```
+
+On the same machine, llama.cpp achieves 16.62 tokens/s for decode generation and 32.00 tokens/s for prefill when running MXFP4-quantized GGUF V3 models.
+
+**Performance:**
+```
+build: 6708 (df1b612e) with cc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-7) for x86_64-amazon-linux
+
+llama_perf_sampler_print:    sampling time =     270.28 ms /   971 runs   (    0.28 ms per token,  3592.61 tokens per second)
+llama_perf_context_print:        load time =   46336.50 ms
+llama_perf_context_print: prompt eval time =     343.74 ms /    11 tokens (   31.25 ms per token,    32.00 tokens per second)
+llama_perf_context_print:        eval time =   57688.11 ms /   959 runs   (   60.15 ms per token,    16.62 tokens per second)
+llama_perf_context_print:       total time =   64980.31 ms /   970 tokens
+llama_perf_context_print:    graphs reused =        955
+llama_memory_breakdown_print: | memory breakdown [MiB] | total   free     self   model   context   compute    unaccounted |
+llama_memory_breakdown_print: |   - Host               |                 12048 = 11536 +     114 +     398                |
+```
+
+## Why Java inference doesn't use MXFP4 dequantization
+
+I've been exploring efficient Java inference with MXFP4 weights in computation-intensive MLP blocks. My current understanding is that this comes from Java's Vector
+API limitations, though I welcome corrections and alternative approaches.
+
+In C++, each MoE expert weights byte stores two 4-bit weights (nibbles). These 4 bits can directly index into a predefined 16-entry lookup table:
+
+```
+0, .5f, 1.f, 1.5f, 2.f, 3.f, 4.f, 6.f, -0, -.5f, -1.f, -1.5f, -2.f, -3.f, -4.f, -6.f
+```
+
+Using SIMD instructions like `_mm_shuffle_epi8`, C++ can perform 16 parallel table lookups, converting nibbles to float values in a single operation.
+
+See reference: [llama.cpp, quants.c](https://github.com/ggml-org/llama.cpp/blob/12bbc3fa50b6df03318a4451c9a2210200a0b28d/ggml/src/ggml-cpu/arch/x86/quants.c#L790)
+
+However, my experience with Java’s jdk.incubator.vector API (up to JDK 24) is that there is no equivalent for dynamic per-byte lookups. 
+`VectorShuffle` only supports compile-time fixed lane permutations, not runtime-dependent indices.
+
+The practical workaround in Java is to iterate over nibbles and use them as indices into the 16-entry table. 
+This requires multiple operations per nibble instead of one for many nibbles, making MXFP4 dequantization inefficient in Java. There are other ways like using gather or mask & blend, but they all require non instruction-level parallelable loops.  
+
+This is why I have developed a conversion scripts [convert_model.py](../convert_model.py) to upcast MXFP4 weights to BF16, while this increases memory footprint, it brings benefits in Java:
+- All MLP projection operations can then be vectorized efficiently.
+- Avoids runtime dequantization overhead.
+
+Once Project Panama’s Vector API adds support for per-lane table lookups, MXFP4 could be efficiently adopted here.
