@@ -115,21 +115,27 @@ API limitations, though I welcome corrections and alternative approaches.
 In C++, each MoE expert weights byte stores two 4-bit weights (nibbles). These 4 bits can directly index into a predefined 16-entry lookup table:
 
 ```
-0, .5f, 1.f, 1.5f, 2.f, 3.f, 4.f, 6.f, -0, -.5f, -1.f, -1.5f, -2.f, -3.f, -4.f, -6.f
+MXFP4_VALUES = [0, .5f, 1.f, 1.5f, 2.f, 3.f, 4.f, 6.f, -0, -.5f, -1.f, -1.5f, -2.f, -3.f, -4.f, -6.f]
 ```
 
-Using SIMD instructions like `_mm_shuffle_epi8`, C++ can perform 16 parallel table lookups, converting nibbles to float values in a single operation.
+Using SIMD instructions like `_mm_shuffle_epi8`, C++ can perform 16 parallel table lookups, converting nibbles to float values in a one instruction.
 
-See reference: [llama.cpp, quants.c](https://github.com/ggml-org/llama.cpp/blob/12bbc3fa50b6df03318a4451c9a2210200a0b28d/ggml/src/ggml-cpu/arch/x86/quants.c#L790)
+See reference: [quants.c in llama.cpp](https://github.com/ggml-org/llama.cpp/blob/12bbc3fa50b6df03318a4451c9a2210200a0b28d/ggml/src/ggml-cpu/arch/x86/quants.c#L790)
 
-However, my experience with Java’s jdk.incubator.vector API (up to JDK 24) is that there is no equivalent for dynamic per-byte lookups. 
-`VectorShuffle` only supports compile-time fixed lane permutations, not runtime-dependent indices.
+However, my experience with Java’s jdk.incubator.vector API (up to JDK 24) is that there is no equivalent for dynamic per-byte lookups.
+While Java's `VectorShuffle` supports lane rearrangements, it only works with compile-time constant indices under 512-bit vector which is exactly 16 float lanes. Dynamic per-lane table lookups require manual scalar operations like below:
+```
+for (int i = 0; i < lanes; i++) {
+    int nibble = byteVector.lane(i) & 0x0F;
+    weights[i] = MXFP4_VALUES[nibble];  // Scalar operation
+}
+```
 
-The practical workaround in Java is to iterate over nibbles and use them as indices into the 16-entry table. 
-This requires multiple operations per nibble instead of one for many nibbles, making MXFP4 dequantization inefficient in Java. There are other ways like using gather or mask & blend, but they all require non instruction-level parallelable loops.  
+The practical workaround in Java is to iterate over nibbles and use them as indices into the 16-entry table.
+This requires multiple operations instead of one for many nibbles, making MXFP4 dequantization inefficient in Java because of non-vectorizable processing.
 
 This is why I have developed a conversion scripts [convert_model.py](../convert_model.py) to upcast MXFP4 weights to BF16, while this increases memory footprint, it brings benefits in Java:
 - All MLP projection operations can then be vectorized efficiently.
 - Avoids runtime dequantization overhead.
 
-Once Project Panama’s Vector API adds support for per-lane table lookups, MXFP4 could be efficiently adopted here.
+Once Project Panama’s Vector API adds support for per-lane table lookups and better interleaving primitives for quantization, MXFP4 could be adopted here.

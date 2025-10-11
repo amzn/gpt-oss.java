@@ -37,7 +37,7 @@ huggingface-cli download openai/gpt-oss-120b --include "original/*" --local-dir 
 
 ### 2. Convert to customized format
 
-The original gpt-oss model uses safetensors format with MXFP4 quantized weights for MoE experts and BF16 for other tensors. Since Java and CPU don't natively support MXFP4, I upcast all weights to a custom binary format with BF16 precision, this allows simple and lightweight conversion from BF16 to in-memory FP32 during Java runtime inference without dequantization overhead (see detailed [reason](#)).
+The original gpt-oss model uses safetensors format with MXFP4 quantized weights for MoE experts and BF16 for other tensors. Since Java and CPU don't natively support MXFP4, I upcast all weights to a custom binary format with BF16 precision, this allows simple and lightweight conversion from BF16 to in-memory FP32 during Java runtime inference without dequantization overhead (see detailed [reason](benchmark/README.md#why-java-inference-doesnt-use-mxfp4-dequantization)).
 
 For conversion, install the Python dependencies and then use the convert_model.py to convert safetensors file to customized binary format (e.g., gpt-oss-20b.bin file).
 
@@ -86,7 +86,7 @@ Options:
   -s <ids>         Stop token IDs (comma-separated) [default: 0,199999,200002]
   --debug          Enable debug logging [default: false]
   --multi-turn     Enable multi-turn conversation (chat mode only) [default: false]
-  --model-size     GPT-OSS model size 20B or 120B [default: 20B]
+  --model-size     gpt-oss model size 20b or 120b [default: 20b]
 ```
 
 Examples:
@@ -142,11 +142,12 @@ java -Djava.util.concurrent.ForkJoinPool.common.parallelism=16 --add-modules jdk
   -m chat
 ```
 
-You can specify `-Xmx` in JVM options.
+You can specify `-Xmx` in JVM options, normally it requires less than 16GB JVM heap memory.
+The memory-mapped MLP weights require an additional ~30GB of system memory. 
 
 ### KV Cache
 
-KV cache allocation scales according to the max-tokens `-n` CLI parameter, default a lower bound of 4096 tokens.
+KV cache allocation goes with the max-tokens `-n` CLI parameter, default a lower bound of 4096 tokens.
 
 ## Performance Benchmarks
 
