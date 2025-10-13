@@ -90,22 +90,26 @@ Hi team, I wanted quic... 999        1000       1000       4.471      7.232
 ------------------------------------------------------------------------------------------
 AVERAGE                                                    6.813      9.768   
 ```
+All tests are run with 16 threads with peak 90% CPU usage.
 
-On the same machine, llama.cpp achieves 16.62 tokens/s for decode generation and 32.00 tokens/s for prefill when running MXFP4-quantized GGUF V3 models.
+On the same machine, with MXFP4 model file:
+- Pytorch [gpt-oss](https://github.com/openai/gpt-oss) achieves ~0.04 tokens/s for decode phase using peak of 75% of CPU.
+- Huggingface [transformers](https://cookbook.openai.com/articles/gpt-oss/run-transformers) achieves ~3.4 tokens/s for decode phase and 14 for prefill phase using almost 100% of CPU.
+- [llama.cpp](https://github.com/ggml-org/llama.cpp/discussions/15396) achieves 16.62 tokens/s for decode phase and 32.00 tokens/s for prefill phase when running MXFP4-quantized GGUF V3 models using almost 100% of CPU.
 
-**Performance:**
-```
-build: 6708 (df1b612e) with cc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-7) for x86_64-amazon-linux
-
-llama_perf_sampler_print:    sampling time =     270.28 ms /   971 runs   (    0.28 ms per token,  3592.61 tokens per second)
-llama_perf_context_print:        load time =   46336.50 ms
-llama_perf_context_print: prompt eval time =     343.74 ms /    11 tokens (   31.25 ms per token,    32.00 tokens per second)
-llama_perf_context_print:        eval time =   57688.11 ms /   959 runs   (   60.15 ms per token,    16.62 tokens per second)
-llama_perf_context_print:       total time =   64980.31 ms /   970 tokens
-llama_perf_context_print:    graphs reused =        955
-llama_memory_breakdown_print: | memory breakdown [MiB] | total   free     self   model   context   compute    unaccounted |
-llama_memory_breakdown_print: |   - Host               |                 12048 = 11536 +     114 +     398                |
-```
+  **Performance:**
+    ```
+    build: 6708 (df1b612e) with cc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-7) for x86_64-amazon-linux
+    
+    llama_perf_sampler_print:    sampling time =     270.28 ms /   971 runs   (    0.28 ms per token,  3592.61 tokens per second)
+    llama_perf_context_print:        load time =   46336.50 ms
+    llama_perf_context_print: prompt eval time =     343.74 ms /    11 tokens (   31.25 ms per token,    32.00 tokens per second)
+    llama_perf_context_print:        eval time =   57688.11 ms /   959 runs   (   60.15 ms per token,    16.62 tokens per second)
+    llama_perf_context_print:       total time =   64980.31 ms /   970 tokens
+    llama_perf_context_print:    graphs reused =        955
+    llama_memory_breakdown_print: | memory breakdown [MiB] | total   free     self   model   context   compute    unaccounted |
+    llama_memory_breakdown_print: |   - Host               |                 12048 = 11536 +     114 +     398                |
+    ```
 
 ## Why Java inference doesn't use MXFP4 dequantization
 
