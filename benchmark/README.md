@@ -79,22 +79,22 @@ BENCHMARK RESULTS
 ==========================================================================================
 Prompt                    Prompt Len Max Tokens Generated  Gen Tok/s  Prefill Tok/s
 ------------------------------------------------------------------------------------------
-What happens if you pu... 10         100        100        7.346      10.163      
-Explain the difference... 11         100        100        7.350      10.231      
-Write a Python functio... 10         100        100        7.337      10.135      
-Why do people use umbr... 9          200        200        7.244      10.133      
-What are the main diff... 12         500        500        6.906      9.885       
-Write a short story ab... 7          500        500        6.932      10.068      
-Suggest three novel wa... 14         500        500        6.919      10.298      
-Hi team, I wanted quic... 999        1000       1000       4.471      7.232       
+What happens if you pu... 10         100        100        7.518      10.712      
+Explain the difference... 11         100        100        7.513      10.739      
+Write a Python functio... 10         100        100        7.544      10.662      
+Why do people use umbr... 9          200        200        7.417      10.623      
+What are the main diff... 12         500        500        7.041      10.673      
+Write a short story ab... 7          500        500        7.060      10.421      
+Suggest three novel wa... 14         500        500        7.056      10.833      
+Hi team, I wanted quic... 999        1000       544        5.431      8.375       
 ------------------------------------------------------------------------------------------
-AVERAGE                                                    6.813      9.768   
+AVERAGE                                                    7.072      10.380  
 ```
 All tests are run with 16 threads with peak 90% CPU usage.
 
 On the same machine, with MXFP4 model file:
 - Pytorch [gpt-oss](https://github.com/openai/gpt-oss) achieves ~0.04 tokens/s for decode phase using peak of 75% of CPU.
-- Huggingface [transformers](https://cookbook.openai.com/articles/gpt-oss/run-transformers) achieves ~3.4 tokens/s for decode phase and 14 for prefill phase using almost 100% of CPU.
+- Huggingface [transformers](https://cookbook.openai.com/articles/gpt-oss/run-transformers) achieves ~3.4 tokens/s for decode phase and ~14 for prefill phase using almost 100% of CPU.
 - [llama.cpp](https://github.com/ggml-org/llama.cpp/discussions/15396) achieves 16.62 tokens/s for decode phase and 32.00 tokens/s for prefill phase when running MXFP4-quantized GGUF V3 models using almost 100% of CPU.
 
   **Performance:**

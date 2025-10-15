@@ -53,7 +53,7 @@ Take gpt-oss-20B as an example, the converted file size is about 39GB. It achiev
 Build the project to generate the executable JAR located at `build/libs/gpt-oss-java-1.0.0-all.jar`.
 
 ```bash
-./gradlew clean shadowJar
+./gradlew build shadowJar
 ```
 
 Note: you can download JDK and configure the Java version using either method below:
@@ -157,8 +157,8 @@ This Java implementation delivers the following CPU inference performance on gpt
     - Decode:  avg ~3.3 tokens/sec
     - Prefill: avg ~2.2 tokens/sec
 - **AWS EC2 m5.4xlarge (Intel Xeon Platinum 8175M, 8 physical cores, 16 vCPUs, 64GB RAM)**
-    - Decode:  avg ~6.8 tokens/sec
-    - Prefill: avg ~9.8 tokens/sec
+    - Decode:  avg ~7.0 tokens/sec
+    - Prefill: avg ~10.4 tokens/sec
 
 For detailed benchmark results, hardware, and performance data, see [benchmark/README.md](benchmark/README.md).
 
