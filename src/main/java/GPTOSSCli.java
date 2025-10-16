@@ -65,9 +65,7 @@ public class GPTOSSCli {
             engine.close();
         } catch (Exception e) {
             System.err.println("Error: " + e.getMessage());
-            if ("true".equals(System.getProperty("debug", "false"))) {
-                e.printStackTrace();
-            }
+            e.printStackTrace();
         }
     }
     
