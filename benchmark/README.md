@@ -135,7 +135,7 @@ for (int i = 0; i < lanes; i++) {
 }
 ```
 
-The practical workaround in Java is to iterate over nibbles and use them as indices into the 16-entry table.
+The practical workaround in Java is to iterate over nibbles and use them as indices into the 16-entry table (see [sample](https://github.com/amzn/gpt-oss.java/blob/mxfp4_experimental/src/main/java/ParallelMatMul.java#L195)).
 This requires multiple operations instead of one for many nibbles, making MXFP4 dequantization inefficient in Java because of non-vectorizable processing.
 
 This is why I have developed a conversion scripts [convert_model.py](../convert_model.py) to upcast MXFP4 weights to BF16, while this increases memory footprint, it brings benefits in Java:
