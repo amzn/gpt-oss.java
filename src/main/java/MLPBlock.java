@@ -161,6 +161,8 @@ public class MLPBlock {
         float[] accumulatedOut = new float[hiddenSize];
         MemorySegment allExpertsMlp1 = weights.mlp1Weight[layerIdx];
         MemorySegment allExpertsMlp2 = weights.mlp2Weight[layerIdx];
+        float[] mlp1Scales = weights.mlp1Scales[layerIdx];
+        float[] mlp2Scales = weights.mlp2Scales[layerIdx];
         float[] mlp1BiasAll = weights.mlp1Bias[layerIdx];
         float[] mlp2BiasAll = weights.mlp2Bias[layerIdx];
 
@@ -177,7 +179,7 @@ public class MLPBlock {
             final float routingWeight = topkWeights[ei];
 
             // MLP1: (hidden -> intermediate*2)
-            float[] mlp1Out = ParallelMatMul.matmulBF16ExpertVec(normed, allExpertsMlp1, expertIdx, intermediateSize * 2, hiddenSize);
+            float[] mlp1Out = ParallelMatMul.matmulMXFP4ExpertVec(normed, allExpertsMlp1, expertIdx, intermediateSize * 2, hiddenSize, mlp1Scales);
 
             // Add MLP1 bias
             final int biasStart = expertIdx * intermediateSize * 2;
@@ -189,7 +191,7 @@ public class MLPBlock {
             float[] activated = swiglu(mlp1Out, config.swigluLimit);
 
             // MLP2: (intermediate -> hidden)
-            float[] mlp2Out = ParallelMatMul.matmulBF16ExpertVec(activated, allExpertsMlp2, expertIdx, hiddenSize, intermediateSize);
+            float[] mlp2Out = ParallelMatMul.matmulMXFP4ExpertVec(activated, allExpertsMlp2, expertIdx, hiddenSize, intermediateSize, mlp2Scales);
 
             // Weighted accumulation with synchronization
             final int biasStart2 = expertIdx * hiddenSize;

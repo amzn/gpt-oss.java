@@ -47,6 +47,9 @@ public class TransformerWeights {
     // block.N.mlp.mlp2_bias: [numExperts, hidden_size] = [32, 2880]
     float[][] mlp2Bias;
 
+    float[][] mlp1Scales;
+    float[][] mlp2Scales;
+
     // mapped weights file
     Arena arena;
 }
