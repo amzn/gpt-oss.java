@@ -14,7 +14,7 @@ public class ModelBinLoaderMainTest {
         System.out.println("Usage: java ModelBinLoader <path/to/model.bin> <layer> <start_index> <count>");
         System.out.println();
 
-        String modelBinPath = args.length > 0 ? args[0] : "/path/to/gpt-oss-20b/model.bin";
+        String modelBinPath = args.length > 0 ? args[0] : "/Users/zhangxuv/temp/inference/gpt-oss-20b/model.bin";
         int layer = args.length > 1 ? Integer.parseInt(args[1]) : 0;
         int startIndex = args.length > 2 ? Integer.parseInt(args[2]) : 0;
         int count = args.length > 3 ? Integer.parseInt(args[3]) : 6000;

@@ -5,7 +5,7 @@
 Generate benchmark output:
 ```bash
 java --add-modules jdk.incubator.vector -jar build/libs/gpt-oss-java-1.0.0-all.jar \
-/path/to/gpt-oss-20b/original/model.bin \
+/path/to/gpt-oss-20b/original/model.safetensors \
 --debug < /path/to/gpt-oss.java/benchmark/input_prompts.txt > /path/to/output_result.txt
 ```
 
@@ -16,13 +16,14 @@ python3 /path/to/gpt-oss.java/benchmark/analyze_results.py --file /path/to/outpu
 
 ## Results
 
+**All performance benchmark are based on gpt-oss-20b.**
+
 ### MacOS - Apple M3 Pro
 
 **Hardware:**
 - Host Type: MacBook Pro (Mac15,7)
 - CPU: Apple M3 Pro
 - CPU Cores: 12 cores total (6 performance + 6 efficiency)
-- SIMD: ARM NEON (128-bit vectors)
 - Memory (RAM): 36 GB
 - Operating System: macOS 14.6.1 (Sonoma), Build 23G93
 
@@ -40,20 +41,20 @@ BENCHMARK RESULTS
 ==========================================================================================
 Prompt                    Prompt Len Max Tokens Generated  Gen Tok/s  Prefill Tok/s
 ------------------------------------------------------------------------------------------
-What happens if you pu... 10         100        100        3.086      1.731       
-Explain the difference... 11         100        100        2.977      1.244       
-Write a Python functio... 10         100        100        2.602      1.303       
-Why do people use umbr... 9          200        200        4.320      0.839       
-What are the main diff... 12         500        500        2.350      1.269       
-Write a short story ab... 7          500        500        4.727      1.122       
-Suggest three novel wa... 14         500        500        3.848      1.946       
-Hi team, I wanted quic... 999        1000       919        2.401      7.816       
+What happens if you pu... 10         100        100        9.125      12.084      
+Explain the difference... 11         100        100        9.174      12.061      
+Write a Python functio... 10         100        100        9.133      12.122      
+Why do people use umbr... 9          200        73         9.166      12.094      
+What are the main diff... 12         500        487        8.835      12.105      
+Write a short story ab... 7          500        500        8.790      12.051      
+Suggest three novel wa... 14         500        500        8.729      12.105      
+Hi team, I wanted quic... 999        1000       895        6.643      9.593       
 ------------------------------------------------------------------------------------------
-AVERAGE                                                    3.289      2.159   
+AVERAGE                                                    8.699      11.777    
 ```
 
 Note that the benchmark program runs on a fresh Mac environment after startup with large available memory, which provides excellent mmap performance for MLP weight
-files. Performance may degrade under high memory pressure or if other applications are competing memory.
+files. Performance may degrade under high memory pressure or if other applications are competing memory. You may need to specify `-Xmx16G` or larger heap memory in JVM options.
 
 ### Linux - Intel Xeon Platinum 8175M
 
@@ -61,7 +62,6 @@ files. Performance may degrade under high memory pressure or if other applicatio
 - Host Type: AWS EC2 m5.4xlarge
 - CPU: Intel Xeon Platinum 8175M @ 2.5 GHz (Skylake architecture)
 - CPU Cores: 8 physical cores, 16 vCPUs
-- SIMD: AVX2 (256-bit vectors)
 - Memory (RAM): 64 GB
 - Operating System: Amazon Linux 2023
 
@@ -79,18 +79,18 @@ BENCHMARK RESULTS
 ==========================================================================================
 Prompt                    Prompt Len Max Tokens Generated  Gen Tok/s  Prefill Tok/s
 ------------------------------------------------------------------------------------------
-What happens if you pu... 10         100        100        7.518      10.712      
-Explain the difference... 11         100        100        7.513      10.739      
-Write a Python functio... 10         100        100        7.544      10.662      
-Why do people use umbr... 9          200        200        7.417      10.623      
-What are the main diff... 12         500        500        7.041      10.673      
-Write a short story ab... 7          500        500        7.060      10.421      
-Suggest three novel wa... 14         500        500        7.056      10.833      
-Hi team, I wanted quic... 999        1000       544        5.431      8.375       
+What happens if you pu... 10         100        100        7.307      10.311      
+Explain the difference... 11         100        100        7.338      10.382      
+Write a Python functio... 10         100        100        7.334      10.324      
+Why do people use umbr... 9          200        200        7.219      10.233      
+What are the main diff... 12         500        500        6.873      10.373      
+Write a short story ab... 7          500        500        6.880      10.126      
+Suggest three novel wa... 14         500        500        6.871      10.473      
+Hi team, I wanted quic... 999        1000       1000       4.405      7.307       
 ------------------------------------------------------------------------------------------
-AVERAGE                                                    7.072      10.380  
+AVERAGE                                                    6.778      9.941 
 ```
-All tests are run with 16 threads with peak 90% CPU usage.
+All tests are run with 16 threads with peak 93% CPU usage.
 
 On the same machine, with MXFP4 model file:
 - Pytorch [gpt-oss](https://github.com/openai/gpt-oss) achieves ~0.04 tokens/s for decode phase using peak of 75% of CPU.
@@ -110,36 +110,3 @@ On the same machine, with MXFP4 model file:
     llama_memory_breakdown_print: | memory breakdown [MiB] | total   free     self   model   context   compute    unaccounted |
     llama_memory_breakdown_print: |   - Host               |                 12048 = 11536 +     114 +     398                |
     ```
-
-## Why Java inference doesn't use MXFP4 dequantization
-
-I've been exploring efficient Java inference with MXFP4 weights in computation-intensive MLP blocks. My current understanding is that this comes from Java's Vector
-API limitations, though I welcome corrections and alternative approaches.
-
-In C++, each MoE expert weights byte stores two 4-bit weights (nibbles). These 4 bits can directly index into a predefined 16-entry lookup table:
-
-```
-MXFP4_VALUES = [0, .5f, 1.f, 1.5f, 2.f, 3.f, 4.f, 6.f, -0, -.5f, -1.f, -1.5f, -2.f, -3.f, -4.f, -6.f]
-```
-
-Using SIMD instructions like `_mm_shuffle_epi8`, C++ can perform 16 parallel table lookups, converting nibbles to float values in a one instruction.
-
-See reference: [quants.c in llama.cpp](https://github.com/ggml-org/llama.cpp/blob/12bbc3fa50b6df03318a4451c9a2210200a0b28d/ggml/src/ggml-cpu/arch/x86/quants.c#L790)
-
-However, my experience with Java’s jdk.incubator.vector API (up to JDK 24) is that there is no equivalent for dynamic per-byte lookups.
-While Java's `VectorShuffle` supports lane rearrangements, it only works with compile-time constant indices under 512-bit vector which is exactly 16 float lanes. Dynamic per-lane table lookups require manual scalar operations like below:
-```
-for (int i = 0; i < lanes; i++) {
-    int nibble = byteVector.lane(i) & 0x0F;
-    weights[i] = MXFP4_VALUES[nibble];  // Scalar operation
-}
-```
-
-The practical workaround in Java is to iterate over nibbles and use them as indices into the 16-entry table (see [sample](https://github.com/amzn/gpt-oss.java/blob/mxfp4_experimental/src/main/java/ParallelMatMul.java#L195)).
-This requires multiple operations instead of one for many nibbles, making MXFP4 dequantization inefficient in Java because of non-vectorizable processing.
-
-This is why I have developed a conversion scripts [convert_model.py](../convert_model.py) to upcast MXFP4 weights to BF16, while this increases memory footprint, it brings benefits in Java:
-- All MLP projection operations can then be vectorized efficiently.
-- Avoids runtime dequantization overhead.
-
-Once Project Panama’s Vector API adds support for per-lane table lookups and better interleaving primitives for quantization, MXFP4 could be adopted here.

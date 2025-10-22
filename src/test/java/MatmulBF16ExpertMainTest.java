@@ -43,8 +43,7 @@ public class MatmulBF16ExpertMainTest {
         System.out.printf("Input vector size: %d\n", cols);
         System.out.printf("Output vector size: %d\n", rows);
         System.out.printf("Average time: %.3f ms\n", avgTimeMs);
-        System.out.printf("Result sample: [%.6f, %.6f, %.6f, ...]\n",
-                         result[0], result[1], result[2]);
+        System.out.printf("Result sample: [%.6f, %.6f, %.6f, ...]\n", result[0], result[1], result[2]);
     }
     
     /**

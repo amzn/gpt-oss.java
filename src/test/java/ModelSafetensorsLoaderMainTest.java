@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 public class ModelSafetensorsLoaderMainTest {
 
     public static void main(String[] args) throws IOException {
-        String modelPath = "/path/to/gpt-oss-20b/original";
+        String modelPath = "/Users/zhangxuv/temp/inference/gpt-oss-20b/original";
 
         SafetensorsLoader.ModelWeights weights = SafetensorsLoader.loadModel(modelPath);
 

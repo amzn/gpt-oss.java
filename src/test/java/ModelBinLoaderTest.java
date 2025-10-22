@@ -1,5 +1,5 @@
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
@@ -9,8 +9,6 @@ import java.lang.foreign.ValueLayout;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
-import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.TreeMap;
@@ -168,7 +166,7 @@ class ModelBinLoaderTest {
                     }
                 }""";
 
-        TreeMap<String, ModelBinLoader.WeightTensor> tensors = ModelBinLoader.parseHeader(headerJson);
+        TreeMap<String, ModelBinLoader.WeightTensor> tensors = ModelBinLoader.parseHeader(headerJson, 8L);
 
         assertEquals(2, tensors.size());
         assertTrue(tensors.containsKey("block.0.attn.norm.scale"));
@@ -177,13 +175,13 @@ class ModelBinLoaderTest {
         ModelBinLoader.WeightTensor tensor = tensors.get("block.0.attn.norm.scale");
         assertEquals("BF16", tensor.dtype);
         assertArrayEquals(new int[]{2880}, tensor.shape);
-        assertEquals(0, tensor.fileOffset);
+        assertEquals(8, tensor.fileOffset);
         assertEquals(5760, tensor.size);
 
         ModelBinLoader.WeightTensor tensor2 = tensors.get("block.10.attn.qkv.weight");
         assertEquals("BF16", tensor2.dtype);
         assertArrayEquals(new int[]{5120, 2880}, tensor2.shape);
-        assertEquals(131313024, tensor2.fileOffset);
+        assertEquals(131313032, tensor2.fileOffset);
         assertEquals(160804224 - 131313024, tensor2.size);
     }
 
@@ -241,6 +239,7 @@ class ModelBinLoaderTest {
     private void createTestModelFile() throws IOException {
         // Create a minimal test model with proper structure
         ByteBuffer buffer = ByteBuffer.allocate(32768).order(ByteOrder.LITTLE_ENDIAN);
+        ByteBuffer writeBuffer = ByteBuffer.allocate(32768).order(ByteOrder.LITTLE_ENDIAN);
 
         int offset = 0;
 
@@ -356,6 +355,20 @@ class ModelBinLoaderTest {
         offset += 16;
         int mlp2BiasEnd = offset;
 
+        // block.0.mlp.mlp1_weight.scales: [numExperts, intermediateSize, 1] = [2, 8, 1] = 16 bytes
+        for (int i = 0; i < 16; i++) {
+            buffer.put((byte) 0x80); // U8 scale value
+        }
+        offset += 16;
+        int mlp1ScalesEnd = offset;
+
+        // block.0.mlp.mlp2_weight.scales: [numExperts, hiddenSize, 1] = [2, 4, 1] = 8 bytes
+        for (int i = 0; i < 8; i++) {
+            buffer.put((byte) 0x80); // U8 scale value
+        }
+        offset += 8;
+        int mlp2ScalesEnd = offset;
+
         // Create JSON header
         String headerJson = String.format("""
                         {
@@ -438,6 +451,16 @@ class ModelBinLoaderTest {
                                 "dtype":"BF16",
                                 "shape":[2, 4],
                                 "data_offsets":[%d, %d]
+                            },
+                            "block.0.mlp.mlp1_weight.scales": {
+                                "dtype":"U8",
+                                "shape":[2, 8, 1],
+                                "data_offsets":[%d, %d]
+                            },
+                            "block.0.mlp.mlp2_weight.scales": {
+                                "dtype":"U8",
+                                "shape":[2, 4, 1],
+                                "data_offsets":[%d, %d]
                             }
                         }""",
                 embeddingEnd, embeddingEnd, unembeddingEnd, unembeddingEnd, normEnd,
@@ -445,20 +468,23 @@ class ModelBinLoaderTest {
                 qkvBiasEnd, sinksEnd, sinksEnd, outWeightEnd, outWeightEnd, outBiasEnd,
                 outBiasEnd, mlpNormEnd, mlpNormEnd, gateWeightEnd, gateWeightEnd, gateBiasEnd,
                 gateBiasEnd, mlp1WeightEnd, mlp1WeightEnd, mlp1BiasEnd, mlp1BiasEnd, mlp2WeightEnd,
-                mlp2WeightEnd, mlp2BiasEnd);
+                mlp2WeightEnd, mlp2BiasEnd, mlp2BiasEnd, mlp1ScalesEnd, mlp1ScalesEnd, mlp2ScalesEnd);
 
         byte[] headerBytes = headerJson.getBytes();
 
-        // Write header
-        buffer.put(headerBytes);
+        // Write header length (8 bytes)
+        writeBuffer.putLong(headerBytes.length);
 
-        // Write header length (8 bytes at the end)
-        buffer.putLong(headerBytes.length);
+        // Write header
+        writeBuffer.put(headerBytes);
+
+        buffer.flip();
+        writeBuffer.put(buffer);
 
         // Write to file
         try (FileChannel channel = FileChannel.open(testModelPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
-            buffer.flip();
-            channel.write(buffer);
+            writeBuffer.flip();
+            channel.write(writeBuffer);
         }
     }
 }

@@ -1,7 +1,7 @@
 public class ModelInferenceMainTest {
 
     public static void main(String[] args) {
-        String modelPath = "/path/to/gpt-oss-20b/model.bin";
+        String modelPath = "/Users/zhangxuv/temp/inference/gpt-oss-20b/original/model.safetensors";
         // Common Sense
         // String testPrompt = "The capital of France is";
         String testPrompt = "Why do people use umbrellas when it rains?";

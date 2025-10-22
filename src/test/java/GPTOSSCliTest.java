@@ -53,7 +53,7 @@ class GPTOSSCliTest {
             mockedLoader.when(() -> ModelBinLoader.loadModelBin(any(String.class), any(GPTConfig.class)))
                     .thenReturn(mockWeights);
 
-            String[] args = {"/test/model.bin", "-m", "generate", "-p", "Hello world", "-n", "10", "-t", "0.5"};
+            String[] args = {"/test/model.safetensors", "-m", "generate", "-p", "Hello world", "-n", "10", "-t", "0.5"};
 
             GPTOSSCli.main(args);
 
@@ -78,7 +78,7 @@ class GPTOSSCliTest {
             mockedLoader.when(() -> ModelBinLoader.loadModelBin(any(String.class), any(GPTConfig.class)))
                     .thenReturn(mockWeights);
 
-            String[] args = {"/test/model.bin", "-m", "chat"};
+            String[] args = {"/test/model.safetensors", "-m", "chat"};
 
             GPTOSSCli.main(args);
 
@@ -90,30 +90,109 @@ class GPTOSSCliTest {
         }
     }
 
+    @Test
+    void testDebugMode() {
+        try (MockedStatic<ModelBinLoader> mockedLoader = mockStatic(ModelBinLoader.class);
+             MockedConstruction<ModelInference> mockedInference = mockConstruction(ModelInference.class)) {
+
+            TransformerWeights mockWeights = createMockWeights();
+            mockedLoader.when(() -> ModelBinLoader.loadModelBin(any(String.class), any(GPTConfig.class)))
+                    .thenReturn(mockWeights);
+
+            String[] args = {"/test/model.safetensors", "-m", "generate", "-p", "Test", "--debug"};
+
+            GPTOSSCli.main(args);
+
+            ModelInference mockEngine = mockedInference.constructed().get(0);
+            verify(mockEngine).setDebug(true);
+        }
+    }
+
+    @Test
+    void testCustomStopTokens() {
+        try (MockedStatic<ModelBinLoader> mockedLoader = mockStatic(ModelBinLoader.class);
+             MockedConstruction<ModelInference> mockedInference = mockConstruction(ModelInference.class)) {
+
+            TransformerWeights mockWeights = createMockWeights();
+            mockedLoader.when(() -> ModelBinLoader.loadModelBin(any(String.class), any(GPTConfig.class)))
+                    .thenReturn(mockWeights);
+
+            String[] args = {"/test/model.safetensors", "-m", "generate", "-p", "Test", "-s", "1,2,3"};
+
+            GPTOSSCli.main(args);
+
+            ModelInference mockEngine = mockedInference.constructed().get(0);
+            verify(mockEngine).generate(eq("Test"), eq(100), eq(0.1f), eq(new int[]{1, 2, 3}), eq(false));
+        }
+    }
+
+    @Test
+    void testModel120B() {
+        try (MockedStatic<ModelBinLoader> mockedLoader = mockStatic(ModelBinLoader.class);
+             MockedConstruction<ModelInference> mockedInference = mockConstruction(ModelInference.class)) {
+
+            TransformerWeights mockWeights = createMockWeights();
+            mockedLoader.when(() -> ModelBinLoader.loadModelBin(any(String.class), any(GPTConfig.class)))
+                    .thenReturn(mockWeights);
+
+            String[] args = {"/test/model.safetensors", "-m", "generate", "-p", "Test", "--model-size", "20b"};
+
+            GPTOSSCli.main(args);
+
+            assertEquals(1, mockedInference.constructed().size());
+        }
+    }
+
+    @Test
+    void testMultiTurnChat() {
+        String input = "Hello\nHow are you?\nquit\n";
+        System.setIn(new ByteArrayInputStream(input.getBytes()));
+
+        try (MockedStatic<ModelBinLoader> mockedLoader = mockStatic(ModelBinLoader.class);
+             MockedConstruction<ModelInference> mockedInference = mockConstruction(ModelInference.class)) {
+
+            TransformerWeights mockWeights = createMockWeights();
+            mockedLoader.when(() -> ModelBinLoader.loadModelBin(any(String.class), any(GPTConfig.class)))
+                    .thenReturn(mockWeights);
+
+            String[] args = {"/test/model.safetensors", "-m", "chat", "--multi-turn"};
+
+            GPTOSSCli.main(args);
+
+            ModelInference mockEngine = mockedInference.constructed().get(0);
+            verify(mockEngine, atLeast(2)).generate(any(String.class), eq(100), eq(0.1f), any(int[].class), eq(true));
+        }
+    }
+
+    @Test
+    void testAllParametersCombined() {
+        try (MockedStatic<ModelBinLoader> mockedLoader = mockStatic(ModelBinLoader.class);
+             MockedConstruction<ModelInference> mockedInference = mockConstruction(ModelInference.class)) {
+
+            TransformerWeights mockWeights = createMockWeights();
+            mockedLoader.when(() -> ModelBinLoader.loadModelBin(any(String.class), any(GPTConfig.class)))
+                    .thenReturn(mockWeights);
+
+            String[] args = {
+                    "/test/model.safetensors",
+                    "-m", "generate",
+                    "-p", "Complex test prompt",
+                    "-n", "256",
+                    "-t", "0.8",
+                    "-s", "100,200,300",
+                    "--debug",
+                    "--model-size", "20b"
+            };
+
+            GPTOSSCli.main(args);
+
+            ModelInference mockEngine = mockedInference.constructed().get(0);
+            verify(mockEngine).setDebug(true);
+            verify(mockEngine).generate(eq("Complex test prompt"), eq(256), eq(0.8f), eq(new int[]{100, 200, 300}), eq(false));
+        }
+    }
+
     private TransformerWeights createMockWeights() {
-        TransformerWeights weights = new TransformerWeights();
-        
-        java.lang.foreign.Arena arena = java.lang.foreign.Arena.ofConfined();
-        weights.arena = arena;
-
-        // set small for test only
-        int vocabSize = 100;
-        int hiddenSize = 128;
-        int embeddingSize = vocabSize * hiddenSize;
-
-        weights.embeddingWeight = new float[embeddingSize];
-        weights.unembeddingWeight = new float[embeddingSize];
-        weights.normScale = new float[hiddenSize];
-
-        for (int i = 0; i < embeddingSize; i++) {
-            weights.embeddingWeight[i] = 1.0f;
-            weights.unembeddingWeight[i] = 1.0f;
-        }
-
-        for (int i = 0; i < hiddenSize; i++) {
-            weights.normScale[i] = 1.0f;
-        }
-
-        return weights;
+        return mock(TransformerWeights.class);
     }
 }

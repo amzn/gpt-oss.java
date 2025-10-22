@@ -19,22 +19,21 @@ public class ModelBinLoader {
         final Arena arena = Arena.ofShared();
         try (FileChannel fileChannel = FileChannel.open(Path.of(modelBinPath), StandardOpenOption.READ)) {
             // Read header length
-            long fileSize = fileChannel.size();
             ByteBuffer headerLengthBuffer = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN);
-            fileChannel.read(headerLengthBuffer, fileSize - 8L);
+            fileChannel.read(headerLengthBuffer, 0L);
             headerLengthBuffer.flip();
             int headerLength = (int) headerLengthBuffer.getLong();
 
             // Read header JSON stored at foot of the file
             byte[] headerBytes = new byte[headerLength];
             ByteBuffer headerBuffer = ByteBuffer.allocate(headerLength).order(ByteOrder.LITTLE_ENDIAN);
-            fileChannel.read(headerBuffer, fileSize - 8L - headerLength);
+            fileChannel.read(headerBuffer, 8L);
             headerBuffer.flip();
             headerBuffer.get(headerBytes);
             String headerJson = new String(headerBytes);
 
             // Parse header and create tensors
-            TreeMap<String, WeightTensor> tensors = parseHeader(headerJson);
+            TreeMap<String, WeightTensor> tensors = parseHeader(headerJson, 8L + headerLength);
 
             TransformerWeights weights = new TransformerWeights();
 
@@ -52,6 +51,8 @@ public class ModelBinLoader {
             weights.mlp2Weight = new MemorySegment[config.numHiddenLayers];
             weights.mlp1Bias = new float[config.numHiddenLayers][];
             weights.mlp2Bias = new float[config.numHiddenLayers][];
+            weights.mlp1Scales = new float[config.numHiddenLayers][];
+            weights.mlp2Scales = new float[config.numHiddenLayers][];
 
             // Load global weights (embeddings, unembeddings, final norm) in parallel
             CompletableFuture<Void> embeddingsFuture = CompletableFuture.runAsync(() -> {
@@ -102,7 +103,7 @@ public class ModelBinLoader {
             int qDim = config.numAttentionHeads * config.headDim;
             int kvDim = config.numKeyValueHeads * config.headDim;
             int totalQKVSize = (qDim + kvDim * 2) * config.hiddenSize;
-            
+
             weights.qkv[layer] = loadBF16TensorsAsFloatArrays(modelBinPath,
                     tensors.get(String.format("block.%d.attn.qkv.weight", layer)).fileOffset, totalQKVSize);
 
@@ -142,6 +143,13 @@ public class ModelBinLoader {
                 throw new RuntimeException("Failed to memory map file " + modelBinPath + " for loading MLP weights", e);
             }
 
+            weights.mlp1Scales[layer] = loadU8TensorsAsFloatArrays(modelBinPath,
+                    tensors.get(String.format("block.%d.mlp.mlp1_weight.scales", layer)).fileOffset,
+                    (int) tensors.get(String.format("block.%d.mlp.mlp1_weight.scales", layer)).size);
+            weights.mlp2Scales[layer] = loadU8TensorsAsFloatArrays(modelBinPath,
+                    tensors.get(String.format("block.%d.mlp.mlp2_weight.scales", layer)).fileOffset,
+                    (int) tensors.get(String.format("block.%d.mlp.mlp2_weight.scales", layer)).size);
+
             // MLP biases
             weights.mlp1Bias[layer] = loadBF16TensorsAsFloatArrays(modelBinPath,
                     tensors.get(String.format("block.%d.mlp.mlp1_bias", layer)).fileOffset,
@@ -169,30 +177,44 @@ public class ModelBinLoader {
         }
     }
 
+    private static float[] loadU8TensorsAsFloatArrays(String modelBinPath, long offset, int count) {
+        long expectedReadBytes = (long) count * 1L;
+        try (MemoryChunkReader memoryChunkReader = createMemoryChunkReader(modelBinPath, offset, expectedReadBytes)) {
+            float[] tensors = new float[count];
+            for (int i = 0; i < count; i++) {
+                tensors[i] = memoryChunkReader.readU8AsFloat() * 0.1F;
+            }
+            return tensors;
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to read BF16 to Float, offset=" + offset + ", expectedReadBytes="
+                    + expectedReadBytes + ", count=" + count, e);
+        }
+    }
+
     private static void validateTensorSize(WeightTensor tensor) {
         long expectedElements = 1;
         for (int dim : tensor.shape) {
             expectedElements *= dim;
         }
-        
+
         long expectedSize = calculateExpectedSize(expectedElements, tensor.dtype);
-        
+
         checkArgument(tensor.size == expectedSize,
-            "Tensor %s size mismatch: expected %d bytes (shape=%s, dtype=%s), got %d bytes",
-            tensor.name, expectedSize, Arrays.toString(tensor.shape), tensor.dtype, tensor.size);
+                "Tensor %s size mismatch: expected %d bytes (shape=%s, dtype=%s), got %d bytes",
+                tensor.name, expectedSize, Arrays.toString(tensor.shape), tensor.dtype, tensor.size);
     }
-    
+
     private static long calculateExpectedSize(long elements, String dtype) {
         return switch (dtype) {
             case "BF16" -> elements * 2;
             case "FP32" -> elements * 4;
             case "FP4" -> (elements + 1) / 2; // 2 elements per byte, round up
-            case "UE8" -> elements;
+            case "U8" -> elements;
             default -> throw new IllegalArgumentException("Unknown dtype: " + dtype);
         };
     }
 
-    static TreeMap<String, WeightTensor> parseHeader(String headerJson) {
+    static TreeMap<String, WeightTensor> parseHeader(String headerJson, long start) {
         TreeMap<String, WeightTensor> result = new TreeMap<>();
 
         // Find all tensor entries using regex-like approach
@@ -226,12 +248,12 @@ public class ModelBinLoader {
                 weightTensor.name = name;
                 weightTensor.dtype = dtype;
                 weightTensor.shape = shape;
-                weightTensor.fileOffset = offsets[0];
+                weightTensor.fileOffset = start + offsets[0];
                 weightTensor.size = offsets[1] - offsets[0];
-                
+
                 // Validate bytes size against tensor shape
                 validateTensorSize(weightTensor);
-                
+
                 result.put(name, weightTensor);
             }
 
@@ -369,6 +391,16 @@ public class ModelBinLoader {
                 doRead();
             }
             return Float.intBitsToFloat((buf.getShort() & 0xFFFF) << 16);
+        }
+
+        float readU8AsFloat() {
+            if (buf.position() == buf.limit()) {
+                buf.clear();
+                doRead();
+            }
+            int scaleU8 = buf.get() & 0xFF;
+            float scale = Math.scalb(1.0f, scaleU8 - 127);
+            return scale;
         }
 
         @Override

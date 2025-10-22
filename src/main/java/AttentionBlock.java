@@ -164,39 +164,32 @@ public class AttentionBlock {
         float[] normed = rmsNorm(x, weights.attnNormScale[layerIdx]);
 
         // 2. QKV projection: hidden_size -> qkv_dim (4096 + 512 + 512 = 5120)
-        float[] qkv = new float[numTokens * qkvDim];
-        for (int i = 0; i < numTokens; i++) {
-            float[] tokenHidden = new float[hiddenSize];
-            System.arraycopy(normed, i * hiddenSize, tokenHidden, 0, hiddenSize);
-
-            float[] qkvSingleToken = ParallelMatMul.matmul(tokenHidden, weights.qkv[layerIdx], hiddenSize, qkvDim);
-            System.arraycopy(qkvSingleToken, 0, qkv, i * qkvDim, qkvDim);
-        }
-
-        // 3. Split QKV into separate Q, K, V tensors and add bias
+        //    Split QKV into separate Q, K, V tensors and add bias
         float[] q = new float[numTokens * qSize];
         float[] k = new float[numTokens * kSize];
         float[] v = new float[numTokens * vSize];
+        float[] tokenHidden = new float[hiddenSize];
+        for (int i = 0; i < numTokens; i++) {
+            System.arraycopy(normed, i * hiddenSize, tokenHidden, 0, hiddenSize);
+            float[] qkvSingleToken = ParallelMatMul.matmul(tokenHidden, weights.qkv[layerIdx], hiddenSize, qkvDim);
 
-        for (int t = 0; t < numTokens; t++) {
-            int srcOffset = t * qkvDim;
-            System.arraycopy(qkv, srcOffset, q, t * qSize, qSize);
-            System.arraycopy(qkv, srcOffset + qSize, k, t * kSize, kSize);
-            System.arraycopy(qkv, srcOffset + qSize + kSize, v, t * vSize, vSize);
-            
+            System.arraycopy(qkvSingleToken, 0, q, i * qSize, qSize);
+            System.arraycopy(qkvSingleToken, qSize, k, i * kSize, kSize);
+            System.arraycopy(qkvSingleToken, qSize + kSize, v, i * vSize, vSize);
+
             // Add bias
-            for (int i = 0; i < qSize; i++) {
-                q[t * qSize + i] += weights.qkvBias[layerIdx][i];
+            for (int j = 0; j < qSize; j++) {
+                q[i * qSize + j] += weights.qkvBias[layerIdx][j];
             }
-            for (int i = 0; i < kSize; i++) {
-                k[t * kSize + i] += weights.qkvBias[layerIdx][qSize + i];
+            for (int j = 0; j < kSize; j++) {
+                k[i * kSize + j] += weights.qkvBias[layerIdx][qSize + j];
             }
-            for (int i = 0; i < vSize; i++) {
-                v[t * vSize + i] += weights.qkvBias[layerIdx][qSize + kSize + i];
+            for (int j = 0; j < vSize; j++) {
+                v[i * vSize + j] += weights.qkvBias[layerIdx][qSize + kSize + j];
             }
         }
 
-        // 4. Reshape Q for Grouped Multi-Query Attention: [tokens, kv_heads, q_mult, head_dim]
+        // 3. Reshape Q for Grouped Multi-Query Attention: [tokens, kv_heads, q_mult, head_dim]
         float[] qReshaped = new float[numTokens * numKeyValueHeads * qMult * headDim];
 
         for (int t = 0; t < numTokens; t++) {
@@ -212,22 +205,22 @@ public class AttentionBlock {
             }
         }
 
-        // 5. Apply Rotary Positional Embedding (RoPE)
+        // 4. Apply Rotary Positional Embedding (RoPE)
         float[][] rotated = rope.forward(qReshaped, k, numTokens, kvCache.getCurrentPos());
         qReshaped = rotated[0];
         k = rotated[1];
 
-        // 6. Update KV cache with new keys and values
+        // 5. Update KV cache with new keys and values
         kvCache.update(k, v, numTokens);
 
-        // 7. Compute scaled dot-product attention
+        // 6. Compute scaled dot-product attention
         int totalSeqLen = kvCache.getCurrentPos();
         float[] attnOut = sdpa(qReshaped, kvCache, weights.attnSinks[layerIdx], numTokens, totalSeqLen);
 
-        // 8. Output projection: attention_dim -> hidden_size
+        // 7. Output projection: attention_dim -> hidden_size
         float[] output = new float[numTokens * hiddenSize];
+        float[] tokenAttn = new float[numAttentionHeads * headDim];
         for (int i = 0; i < numTokens; i++) {
-            float[] tokenAttn = new float[numAttentionHeads * headDim];
             System.arraycopy(attnOut, i * numAttentionHeads * headDim, tokenAttn, 0, numAttentionHeads * headDim);
 
             float[] projected = ParallelMatMul.matmul(tokenAttn, weights.wo[layerIdx], numAttentionHeads * headDim, hiddenSize);

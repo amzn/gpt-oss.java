@@ -140,6 +140,7 @@ public class MLPBlock {
 
         // 1. RMSNorm
         float[] normed = rmsNormSingleToken(x, weights.mlpNormScale[layerIdx]);
+        float[] shuffledNormed = partitionEvenOdd(normed);
 
         // 2. Gate logits (per-expert) for this token
         float[] gateLogits = ParallelMatMul.matmul(normed, weights.mlpGateWeight[layerIdx], hiddenSize, config.numExperts);
@@ -161,6 +162,8 @@ public class MLPBlock {
         float[] accumulatedOut = new float[hiddenSize];
         MemorySegment allExpertsMlp1 = weights.mlp1Weight[layerIdx];
         MemorySegment allExpertsMlp2 = weights.mlp2Weight[layerIdx];
+        float[] mlp1Scales = weights.mlp1Scales[layerIdx];
+        float[] mlp2Scales = weights.mlp2Scales[layerIdx];
         float[] mlp1BiasAll = weights.mlp1Bias[layerIdx];
         float[] mlp2BiasAll = weights.mlp2Bias[layerIdx];
 
@@ -173,11 +176,11 @@ public class MLPBlock {
                 }
             }
             if (ei == -1) return;
-            
+
             final float routingWeight = topkWeights[ei];
 
             // MLP1: (hidden -> intermediate*2)
-            float[] mlp1Out = ParallelMatMul.matmulBF16ExpertVec(normed, allExpertsMlp1, expertIdx, intermediateSize * 2, hiddenSize);
+            float[] mlp1Out = ParallelMatMul.matmulMXFP4ExpertVec(shuffledNormed, allExpertsMlp1, expertIdx, intermediateSize * 2, hiddenSize, mlp1Scales);
 
             // Add MLP1 bias
             final int biasStart = expertIdx * intermediateSize * 2;
@@ -189,7 +192,8 @@ public class MLPBlock {
             float[] activated = swiglu(mlp1Out, config.swigluLimit);
 
             // MLP2: (intermediate -> hidden)
-            float[] mlp2Out = ParallelMatMul.matmulBF16ExpertVec(activated, allExpertsMlp2, expertIdx, hiddenSize, intermediateSize);
+            float[] shuffledActivated = partitionEvenOdd(activated);
+            float[] mlp2Out = ParallelMatMul.matmulMXFP4ExpertVec(shuffledActivated, allExpertsMlp2, expertIdx, hiddenSize, intermediateSize, mlp2Scales);
 
             // Weighted accumulation with synchronization
             final int biasStart2 = expertIdx * hiddenSize;
@@ -205,5 +209,40 @@ public class MLPBlock {
             accumulatedOut[i] += x[i];
         }
         return accumulatedOut;
+    }
+
+    /**
+     * Rearranges input vector to match MXFP4 weight unpacking pattern for efficient vectorized multiplication.
+     *
+     * <p><strong>Why This Is Needed:</strong>
+     * MXFP4 weights are stored as 4-bit values packed 2 per byte. When unpacked using Java Vector API's
+     * ByteVector.rearrange(), they naturally separate into even/odd indexed weight vectors:
+     * - loWeights: w0, w2, w4, w6, ... (even-indexed weights)
+     * - hiWeights: w1, w3, w5, w7, ... (odd-indexed weights)
+     *
+     * <p><strong>Input Transformation (128-bit vector example, 4 floats per vector):</strong>
+     * <pre>
+     * Input:  [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, ...]
+     * Output: [x0, x2, x4, x6, x1, x3, x5, x7, x8, x10, x12, x14, x9, x11, x13, x15, ...]
+     *          └─── even ────┘ └─── odd ────┘ └──── even ─────┘ └──── odd ─────┘
+     * </pre>
+     *
+     * <p><strong>Vectorized Processing:</strong>
+     * - vLoVec = [x0, x2, x4, x6] multiplies with loWeights = [w0, w2, w4, w6]
+     * - vHiVec = [x1, x3, x5, x7] multiplies with hiWeights = [w1, w3, w5, w7]
+     *
+     * @param input Original input vector
+     * @return Rearranged vector with even/odd elements grouped by vector lanes
+     */
+    public static float[] partitionEvenOdd(float[] input) {
+        float[] result = new float[input.length];
+        int laneSize = ParallelMatMul.F_SPECIES.length();
+        for (int base = 0; base < input.length; base += (laneSize * 2)) {
+            for (int i = 0; i < laneSize; i++) {
+                result[base + i] = input[base + i * 2]; // even indices
+                result[base + i + laneSize] = input[base + i * 2 + 1]; // odd indices
+            }
+        }
+        return result;
     }
 }

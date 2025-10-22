@@ -36,16 +36,19 @@ public class TransformerWeights {
     // block.N.mlp.gate.bias: [numExperts] = [32]
     float[][] mlpGateBias;
 
-    // Dequantization block.N.mlp.mlp1_weight.blocks: [32, 5760, 90, 16]
-    // mmap files that contains the BF16 weights that were converted out of quantized MXFP4
+    // block.N.mlp.mlp1_weight.blocks: [32, 5760, 90, 16]
+    // mmap that contains the quantized MXFP4 weights
     MemorySegment[] mlp1Weight;
     // block.N.mlp.mlp1_bias: [numExperts, intermediate_size * 2] = [32, 5760]
     float[][] mlp1Bias;
     // block.N.mlp.mlp2_weight.blocks: [32, 2880, 90, 16]
-    // mmap files that contains the BF16 weights that were converted out of quantized MXFP4
+    // mmap that contains the quantized MXFP4 weights
     MemorySegment[] mlp2Weight;
     // block.N.mlp.mlp2_bias: [numExperts, hidden_size] = [32, 2880]
     float[][] mlp2Bias;
+
+    float[][] mlp1Scales;
+    float[][] mlp2Scales;
 
     // mapped weights file
     Arena arena;

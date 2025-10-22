@@ -12,8 +12,8 @@ public class GPTOSSCli {
             engine.setDebug(cliArgs.debug);
             
             if ("generate".equals(cliArgs.mode)) {
-                if (cliArgs.inputPrompt == null) {
-                    System.err.println("Error: Input prompt (-i) is required in generate mode");
+                if (cliArgs.inputPrompt == null || cliArgs.inputPrompt.isEmpty()) {
+                    System.err.println("Error: Input prompt (-p) is required in generate mode");
                     System.exit(1);
                 }
                 engine.generate(cliArgs.inputPrompt, cliArgs.maxTokens, cliArgs.temperature, cliArgs.stopTokens, false);
@@ -166,6 +166,7 @@ public class GPTOSSCli {
                         System.err.println("Error: --model-size requires a value");
                         System.exit(1);
                     }
+                    break;
                 default:
                     System.err.println("Unknown option: " + args[i]);
                     printUsage();
@@ -181,9 +182,9 @@ public class GPTOSSCli {
         System.out.println("Usage: java --add-modules jdk.incubator.vector -jar gpt-oss-java-1.0.0-all.jar <model_path> [options]");
         System.out.println();
         System.out.println("Examples:");
-        System.out.println("  java --add-modules jdk.incubator.vector -jar gpt-oss-java-1.0.0-all.jar model.bin -m generate -p \"Hello world\" -n 50");
-        System.out.println("  java --add-modules jdk.incubator.vector -jar gpt-oss-java-1.0.0-all.jar model.bin -m chat -t 0.1");
-        System.out.println("  java --add-modules jdk.incubator.vector -jar gpt-oss-java-1.0.0-all.jar model.bin -t 0.2 -n 32768 --multi-turn");
+        System.out.println("  java --add-modules jdk.incubator.vector -jar gpt-oss-java-1.0.0-all.jar /path/to/model.safetensors -m generate -p \"Hello world\" -n 50");
+        System.out.println("  java --add-modules jdk.incubator.vector -jar gpt-oss-java-1.0.0-all.jar /path/to/model.safetensors -m chat -t 0.1");
+        System.out.println("  java --add-modules jdk.incubator.vector -jar gpt-oss-java-1.0.0-all.jar /path/to/model.safetensors -t 0.2 -n 32768 --multi-turn");
         System.out.println();
         System.out.println("Options:");
         System.out.println("  -m <mode>        Inference mode: 'generate' (single shot) | 'chat' (interactive multi-turn) [default: chat]");
