@@ -186,7 +186,7 @@ public class ModelBinLoader {
             }
             return tensors;
         } catch (IOException e) {
-            throw new RuntimeException("Failed to read BF16 to Float, offset=" + offset + ", expectedReadBytes="
+            throw new RuntimeException("Failed to read read U8 scale to Float, offset=" + offset + ", expectedReadBytes="
                     + expectedReadBytes + ", count=" + count, e);
         }
     }
